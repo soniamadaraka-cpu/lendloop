@@ -1,0 +1,43 @@
+# Run from this folder: docker compose up -d
+x-n8n: &n8n
+  image: n8nio/n8n:1.123.112
+  env_file: .env
+  volumes:
+    - n8n-data:/home/node/.n8n
+    - ./import.mjs:/setup/import.mjs:ro
+    - ./workflows:/setup/workflows:ro
+
+services:
+  # Loads credentials and workflows, then exits.
+  setup:
+    <<: *n8n
+    entrypoint: ["node", "/setup/import.mjs"]
+
+  n8n:
+    <<: *n8n
+    restart: unless-stopped
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    environment:
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:5678:5678"
+
+  # Catches email locally, so nobody real gets a test message.
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  # Gives n8n a public address, so that Convex in the cloud can reach it.
+  # Start with: docker compose --profile tunnel up -d
+  tunnel:
+    image: cloudflare/cloudflared
+    command: tunnel --no-autoupdate --url http://n8n:5678
+    profiles: [tunnel]
+    depends_on: [n8n]
+
+volumes:
+  n8n-data:
